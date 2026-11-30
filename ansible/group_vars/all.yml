@@ -1,0 +1,6 @@
+---
+app_image: "ghcr.io/max-kalashnikov/devops-ci-app"
+app_tag: "7d18406446191fbe3603d2d4916feb47af4ce755"
+app_container_name: "devops-ci-app"
+app_host_port: 5000
+app_internal_port: 5000

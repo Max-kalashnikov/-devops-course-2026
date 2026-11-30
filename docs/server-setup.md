@@ -332,3 +332,74 @@ devops-http.exe и обёртка curl; проверка --cacert остаётс
 Отпечаток публичного сертификата сверялся через SSH и openssl s_client.
 Браузерное предупреждение о самоподписанном сертификате подтверждено только
 для собственного адреса devops.local. Глобальная проверка HTTPS не отключалась.
+
+
+## Практическая работа 10 Проверенный образ для Ansible
+
+Репозиторий: https://github.com/Max-kalashnikov/devops-ci-app
+Публичный образ: ghcr.io/max-kalashnikov/devops-ci-app
+Выбранный полный SHA: 7d18406446191fbe3603d2d4916feb47af4ce755
+Digest: sha256:85d9ec4c6ef69b48738d9021c6928a13b5bb50704181de90783ee5125cb79dcb
+Успешный CI: https://github.com/Max-kalashnikov/devops-ci-app/actions/runs/46379318520
+
+Целевая VM: devops-vm, Host-only 192.168.56.101; SSH-пользователь devops,
+порт SSH 2222, ключ используется существующей конфигурацией SSH alias devops.
+Анонимное чтение GHCR проверено: персональный токен для pull не требуется.
+Приложение слушает 5000 внутри контейнера, health endpoint /health возвращает
+JSON {"status":"ok"}. Контейнер выполняется от пользователя app (UID 999).
+
+Для самостоятельной проверки latest опубликован только на 127.0.0.1:5001,
+SHA — только на 127.0.0.1:5002. Оба временных контейнера после успешной проверки
+удалены; образы сохранены. При Ansible-развёртывании порт нужно согласовать с
+действующими ресурсами: 5000 уже используется работой 7, 8002 — работой 8.
+
+Ansible должен загружать готовый образ по выбранному SHA или digest, создавать
+контейнер с согласованной публикацией и проверять /health, а не пересобирать
+приложение на каждом сервере. Тег latest не фиксирует версию.
+
+
+## 10 Ansible
+
+Практическая работа 11 использует существующую VM после восстановления 01-clean-install.
+Предыдущее состояние работ 5–10 сохранено снимком 08-before-ansible.
+Управляющий узел — Ubuntu 24.04 в отдельном WSL1 devops-control; Hyper-V не включается.
+Проект: /home/control/devops-course-2026/ansible, вне /mnt/c и других дисков Windows.
+Управляемый узел — devops-vm, Host-only 192.168.56.101, SSH 22.
+Запуск управляющей системы Windows: wsl -d devops-control -u control.
+
+Inventory bootstrap.ini использует student и запросы SSH/sudo пароля.
+prod.ini использует devops и ~/.ssh/devops_vm с правами 0600.
+Публичный ключ устанавливается до отключения парольной аутентификации.
+В prod настроен учебный NOPASSWD:ALL; такой ключ предоставляет полный административный доступ.
+Закрытый ключ и пароли в этот документ и Git не включаются.
+
+Роли:
+- base: проверка Ubuntu 24.04 amd64, python3-debian и python3-requests на VM,
+  Docker Engine из официального deb822-репозитория, служба Docker;
+- ssh: devops, SSH-ключ, sudo, hardening и UFW с доступом 22/80;
+- nginx: reverse proxy HTTP, отключение default site, nginx -t перед reload;
+- app: pull проверенного образа, запуск контейнера и проверка /health.
+
+Образ ghcr.io/max-kalashnikov/devops-ci-app.
+Полный SHA 7d18406446191fbe3603d2d4916feb47af4ce755.
+Порт контейнера 5000, публикация только 127.0.0.1:5000:5000; Nginx доступен на 80.
+Endpoint /health должен возвращать JSON status=ok.
+Образ на VM не пересобирается. Пакет публичен, pull не требует токена.
+TLS в этой работе не настраивается; это отдельное состояние стенда, а не прежние работы 6–8.
+
+Из каталога ansible:
+
+```bash
+ansible-playbook -i inventory/bootstrap.ini site.yml --ask-pass --ask-become-pass
+ansible-playbook site.yml
+ansible-playbook verify.yml
+curl --fail http://192.168.56.101/health
+```
+
+ansible.cfg включает host_key_checking и force_handlers=True.
+Ключ хоста сверяется по доверенной консоли; StrictHostKeyChecking=no не применяется.
+Повторный site.yml должен дать changed=0, failed=0.
+verify.yml не меняет конфигурацию и обнаруживает остановленное приложение.
+Drift устраняется site.yml; отсутствующий новый тег должен прервать pull до изменения старого контейнера.
+GitHub-hosted runner не имеет доступа к Host-only сети: для будущей КР3 потребуется
+отдельно выбрать туннель или защищённый runner. В этой работе runner на Windows не устанавливался.
